@@ -14,6 +14,11 @@
  * and restores the unit before returning, so a forgotten restart cannot leave
  * the machine without its model server.
  *
+ * The gate is scoped to local-model sessions: every tool carries a `when`
+ * condition and the guidance section renders blank unless the step's model
+ * selection runs on a provider route listed in `localProviders`. A session on
+ * any other provider never sees the tools or the guidance.
+ *
  * This module deliberately imports nothing but `node:*`: a locally installed
  * bundle resolves its own bare specifiers from the profile, so the gate works
  * with no declared dependencies.
@@ -34,6 +39,9 @@ export const inject = ['tools', 'systemPrompt']
 const DEFAULTS = {
   /** systemd unit to stop and start. */
   service: 'strata.service',
+  /** Provider routes considered local; the gate only appears for steps whose
+   * model selection runs on one of them. An empty list hides the tools everywhere. */
+  localProviders: ['strata'],
   /** `user` runs `systemctl --user`; `system` runs plain `systemctl`. */
   scope: 'user',
   /** systemctl executable. */
@@ -252,6 +260,9 @@ function resolveConfig(config) {
   for (const key of ['announce']) {
     if (typeof merged[key] !== 'boolean') throw new Error(`${name}: config ${key} must be a boolean`)
   }
+  if (!Array.isArray(merged.localProviders) || merged.localProviders.some(entry => typeof entry !== 'string' || entry === '')) {
+    throw new Error(`${name}: config localProviders must be an array of non-empty strings`)
+  }
   for (const [key, [min, max]] of Object.entries(NUMBER_FIELDS)) {
     const value = merged[key]
     if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
@@ -268,6 +279,18 @@ function resolveConfig(config) {
  */
 export function apply(ctx, config = {}) {
   const cfg = resolveConfig(config)
+
+  /** Provider routes whose steps may see and use the gate. */
+  const localProviders = new Set(cfg.localProviders)
+  /**
+   * Whether one step's model selection runs on a local provider. A selection
+   * outside `localProviders` — or none at all, as outside agent steps — is not
+   * local, so the tools and the guidance stay hidden for that session.
+   * @param modelSelection - the step's captured selection, if any.
+   * @returns true only for a selection on a listed local provider route.
+   */
+  const isLocalModel = (modelSelection) =>
+    modelSelection !== undefined && localProviders.has(modelSelection.provider)
 
   /** State owned by this plugin instance. */
   const gate = { suspendedSince: 0, watchdog: null, pending: 0 }
@@ -819,16 +842,22 @@ export function apply(ctx, config = {}) {
   const tools = [statusTool, stopTool, startTool, offlineTool]
 
   ctx.effect(() => {
-    const unregister = tools.map(tool => ctx.tools.register(tool))
+    // The gate is scoped to local-model sessions: a step whose model runs
+    // elsewhere never sees the tools and cannot dispatch them.
+    const when = ({ modelSelection }) => isLocalModel(modelSelection)
+    const unregister = tools.map(tool => ctx.tools.register(tool, { when }))
     if (cfg.announce) {
+      const guidance = [
+        `${cfg.service} keeps a large amount of RAM and VRAM resident and may be the model provider this session runs on.`,
+        'Before memory-heavy local work, free that memory: `strata_offline_run` runs one shell command with the unit stopped and restores it before returning, so it is the safe choice when this session itself depends on the unit. `strata_status` reads the current state and memory; `strata_stop` and `strata_start` are the manual pair. Never leave the unit stopped once the work is done, and never treat a start as successful until systemd reports ActiveState=active.',
+      ].join('\n')
       unregister.push(ctx.systemPrompt.section({
         name: `${name}:policy`,
         order: ctx.systemPrompt.getSectionOrder('TOOL_BASH') + 1,
         retirement: 'The Strata memory gate tools are no longer available; ignore their instructions.',
-        text: [
-          `${cfg.service} keeps a large amount of RAM and VRAM resident and may be the model provider this session runs on.`,
-          'Before memory-heavy local work, free that memory: `strata_offline_run` runs one shell command with the unit stopped and restores it before returning, so it is the safe choice when this session itself depends on the unit. `strata_status` reads the current state and memory; `strata_stop` and `strata_start` are the manual pair. Never leave the unit stopped once the work is done, and never treat a start as successful until systemd reports ActiveState=active.',
-        ].join('\n'),
+        // Outside local-model steps the section renders blank and stays out of
+        // the prompt, so remote-model sessions never see the guidance.
+        text: ({ modelSelection }) => (isLocalModel(modelSelection) ? guidance : ''),
       }))
     }
     return () => {

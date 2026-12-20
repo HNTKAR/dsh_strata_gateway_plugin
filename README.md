@@ -35,6 +35,15 @@ stop → work → start cycle happens before the tool returns, so the model is a
 again for the next request. Use `strata_stop` / `strata_start` only from a session whose
 model comes from elsewhere, or when you are driving it by hand.
 
+## Local-model sessions only
+
+The gate is scoped to sessions whose model runs locally. Every tool carries a `when`
+condition and the guidance section renders blank unless the step's model selection runs on
+a provider route listed in `localProviders` (default `['strata']`). A session on any other
+provider — a hosted API, a different local server — never sees the tools and cannot
+dispatch them, so the plugin stays inert there. Set `localProviders` to the provider route
+names you consider local; an empty list hides the tools everywhere.
+
 ## Configuration
 
 Set in the profile's `cordis.patch.yml` under the `strata-memory-gate` row. The bundle's
@@ -47,6 +56,7 @@ yours**, or drop them and let the code defaults apply (`scope: user`, no readine
   name: '@local/strata-memory-gate'
   config:
     service: strata.service      # unit to stop and start
+    localProviders: ['strata']   # provider routes whose steps see the gate; [] hides it everywhere
     scope: user                  # user -> `systemctl --user`, system -> `systemctl`
     systemctlPath: systemctl
     shellPath: /bin/bash         # shell used by strata_offline_run
@@ -114,12 +124,16 @@ bundle links the directory as it is.
 `systemctl show` を polling して **`ActiveState=active` を確認してから** 完了とみなします。
 
 - `strata_offline_run`（推奨）: 停止 → コマンド実行 → 起動確認までを 1 回のツール呼び出しで完結させます。
-  コマンドの失敗・タイムアウト・キャンセルでも必ず起動しに戻るため、停止しっぱなしになりません。
+  コマンド自体にはタイムアウトがなく、失敗・キャンセルでも必ず起動しに戻るため、停止しっぱなしになりません。
 - `strata_status`: 単位の状態、単位のメモリ (MiB)、ホストのメモリ、停止中の時間を報告（読み取りのみ）。
 - `strata_stop` / `strata_start`: 手動ペア。Strata をプロバイダとして使っているセッションで
   `strata_stop` を使うと、そのセッション自身の次の推論が失敗します。別プロバイダのセッションか、
   手動運用でのみ使ってください。
 - `autoResumeMs`（既定 0 = 無効）: 再開忘れを拾う安全装置。長い作業中に先に復帰されると困る場合は
   無効のままにしてください。
+
+**ローカルモデルのセッション限定**: 各ツールには `when` 条件があり、ステップのモデル選択が
+`localProviders`（既定 `['strata']`）内のプロバイダルートで動く場合のみツールとガイドが表示されます。
+他のプロバイダ（ホスト型 API など）のセッションではプラグインは無効のままです。
 
 設定は `cordis.patch.yml` の `strata-memory-gate` 行に書きます（上記の英語セクションの表を参照）。

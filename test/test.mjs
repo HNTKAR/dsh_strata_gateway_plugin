@@ -49,13 +49,15 @@ function makeGate(config) {
   const tools = {}
   const sections = []
   const disposers = []
+  const registrations = {}
   const ctx = {
     effect(fn) { disposers.push(fn()) },
     tools: {
-      register(tool) {
+      register(tool, options = {}) {
         if (typeof tool.output?.render !== 'function') throw new TypeError(`${tool.name}: bad output`)
         tools[tool.name] = tool
-        return () => { delete tools[tool.name] }
+        registrations[tool.name] = options
+        return () => { delete tools[tool.name]; delete registrations[tool.name] }
       },
     },
     systemPrompt: {
@@ -69,6 +71,7 @@ function makeGate(config) {
   apply(ctx, config)
   return {
     tools,
+    registrations,
     sections,
     async call(name, args = {}, options = {}) {
       const tool = tools[name]
@@ -127,7 +130,7 @@ async function main() {
     check('status: active unit reports MiB', status.unit.active && status.unit.memoryMiB === 8089, JSON.stringify(status.unit))
     check('status: host memory read', status.memory.memTotalMiB > 0, `memTotalMiB=${status.memory.memTotalMiB}`)
     check('status: four tools registered', Object.keys(gate.tools).length === 4, Object.keys(gate.tools).join(','))
-    check('prompt section announced', gate.sections.length === 1 && gate.sections[0].text.includes('strata_offline_run'))
+    check('prompt section announced', gate.sections.length === 1 && gate.sections[0].text({ modelSelection: { provider: 'strata', model: 'm' } }).includes('strata_offline_run'))
     gate.dispose()
   }
 
@@ -261,6 +264,41 @@ async function main() {
     }
     check('missing unit: start fails clearly', message.includes('fake') || message.includes('ActiveState') || message.includes('not'), message)
     gate.dispose()
+  }
+
+  // 10. the gate is scoped to local-model sessions
+  {
+    const local = { provider: 'strata', model: 'qwen3.8-flash' }
+    const remote = { provider: 'deepseek-official', model: 'deepseek-chat' }
+    const gate = makeGate(baseConfig)
+    const when = gate.registrations.strata_offline_run.when
+    check('local gate: when condition registered', typeof when === 'function')
+    check('local gate: local provider is admitted', when({ modelSelection: local }) === true)
+    check('local gate: remote provider is hidden', when({ modelSelection: remote }) === false)
+    check('local gate: missing selection is hidden', when({}) === false)
+    check('local gate: all four tools gated', ['strata_status', 'strata_stop', 'strata_start', 'strata_offline_run']
+      .every(tool => typeof gate.registrations[tool].when === 'function'))
+    const section = gate.sections[0]
+    check('local gate: guidance shows for local model', section.text({ modelSelection: local }).includes('strata_offline_run'))
+    check('local gate: guidance blank for remote model', section.text({ modelSelection: remote }) === '')
+    check('local gate: guidance blank outside steps', section.text({}) === '')
+    gate.dispose()
+  }
+
+  // 11. localProviders is configurable and validated
+  {
+    const gate = makeGate({ ...baseConfig, localProviders: ['my-local'] })
+    const when = gate.registrations.strata_start.when
+    check('local gate: custom list admits its route', when({ modelSelection: { provider: 'my-local', model: 'm' } }) === true)
+    check('local gate: custom list hides the default', when({ modelSelection: { provider: 'strata', model: 'm' } }) === false)
+    gate.dispose()
+    let message = ''
+    try {
+      makeGate({ ...baseConfig, localProviders: 'strata' })
+    } catch (error) {
+      message = String(error?.message ?? error)
+    }
+    check('local gate: non-array localProviders rejected', message.includes('localProviders'), message)
   }
 
   await rm(STATE, { force: true })
