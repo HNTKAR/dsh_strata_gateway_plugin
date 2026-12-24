@@ -14,10 +14,12 @@
  * and restores the unit before returning, so a forgotten restart cannot leave
  * the machine without its model server.
  *
- * The gate is scoped to local-model sessions: every tool carries a `when`
- * condition and the guidance section renders blank unless the step's model
- * selection runs on a provider route listed in `localProviders`. A session on
- * any other provider never sees the tools or the guidance.
+ * The guidance is scoped to local-model sessions: it renders blank unless the
+ * step's model selection runs on a provider route listed in `localProviders`,
+ * so a session on any other provider is never told to use the gate. DSH 0.4
+ * removed the per-step `when` visibility condition from `tools.register`, so
+ * the tools themselves register for every session; only their guidance stays
+ * local-model scoped.
  *
  * This module deliberately imports nothing but `node:*`: a locally installed
  * bundle resolves its own bare specifiers from the profile, so the gate works
@@ -842,10 +844,11 @@ export function apply(ctx, config = {}) {
   const tools = [statusTool, stopTool, startTool, offlineTool]
 
   ctx.effect(() => {
-    // The gate is scoped to local-model sessions: a step whose model runs
-    // elsewhere never sees the tools and cannot dispatch them.
-    const when = ({ modelSelection }) => isLocalModel(modelSelection)
-    const unregister = tools.map(tool => ctx.tools.register(tool, { when }))
+    // DSH 0.4 removed the per-step `when` visibility condition from
+    // `tools.register`, so the tools register for every session. The guidance
+    // section below still renders only for local-model steps; see the module
+    // docstring for the resulting scope.
+    const unregister = tools.map(tool => ctx.tools.register(tool))
     if (cfg.announce) {
       const guidance = [
         `${cfg.service} keeps a large amount of RAM and VRAM resident and may be the model provider this session runs on.`,

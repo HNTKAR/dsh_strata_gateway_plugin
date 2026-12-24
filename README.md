@@ -37,12 +37,13 @@ model comes from elsewhere, or when you are driving it by hand.
 
 ## Local-model sessions only
 
-The gate is scoped to sessions whose model runs locally. Every tool carries a `when`
-condition and the guidance section renders blank unless the step's model selection runs on
-a provider route listed in `localProviders` (default `['strata']`). A session on any other
-provider — a hosted API, a different local server — never sees the tools and cannot
-dispatch them, so the plugin stays inert there. Set `localProviders` to the provider route
-names you consider local; an empty list hides the tools everywhere.
+The guidance is scoped to sessions whose model runs locally: it renders blank unless the
+step's model selection runs on a provider route listed in `localProviders` (default
+`['strata']`), so a session on any other provider — a hosted API, a different local server —
+is never told to use the gate. DSH 0.4 removed the per-step `when` visibility condition from
+`tools.register`, so the four tools themselves register for every session and only their
+guidance stays local-model scoped. Set `localProviders` to the provider route names you
+consider local; an empty list hides the guidance everywhere.
 
 ## Configuration
 
@@ -132,8 +133,10 @@ bundle links the directory as it is.
 - `autoResumeMs`（既定 0 = 無効）: 再開忘れを拾う安全装置。長い作業中に先に復帰されると困る場合は
   無効のままにしてください。
 
-**ローカルモデルのセッション限定**: 各ツールには `when` 条件があり、ステップのモデル選択が
-`localProviders`（既定 `['strata']`）内のプロバイダルートで動く場合のみツールとガイドが表示されます。
-他のプロバイダ（ホスト型 API など）のセッションではプラグインは無効のままです。
+**ローカルモデルのセッション限定**: ガイドは、ステップのモデル選択が `localProviders`
+（既定 `['strata']`）内のプロバイダルートで動く場合にのみ表示されます。DSH 0.4 で
+`tools.register` のステップ単位の `when` 条件が削除されたため、4 つのツール自体はすべての
+セッションに登録され、ローカルモデル限定なのはガイドのみです。他のプロバイダ（ホスト型 API など）
+のセッションではプラグインは無効のままです。
 
 設定は `cordis.patch.yml` の `strata-memory-gate` 行に書きます（上記の英語セクションの表を参照）。

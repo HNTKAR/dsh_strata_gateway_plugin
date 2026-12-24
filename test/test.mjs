@@ -266,18 +266,15 @@ async function main() {
     gate.dispose()
   }
 
-  // 10. the gate is scoped to local-model sessions
+  // 10. the gate guidance is scoped to local-model sessions
   {
     const local = { provider: 'strata', model: 'qwen3.8-flash' }
     const remote = { provider: 'deepseek-official', model: 'deepseek-chat' }
     const gate = makeGate(baseConfig)
-    const when = gate.registrations.strata_offline_run.when
-    check('local gate: when condition registered', typeof when === 'function')
-    check('local gate: local provider is admitted', when({ modelSelection: local }) === true)
-    check('local gate: remote provider is hidden', when({ modelSelection: remote }) === false)
-    check('local gate: missing selection is hidden', when({}) === false)
-    check('local gate: all four tools gated', ['strata_status', 'strata_stop', 'strata_start', 'strata_offline_run']
-      .every(tool => typeof gate.registrations[tool].when === 'function'))
+    // DSH 0.4 removed the per-step `when` visibility condition, so the tools
+    // register for every session with no gating options of their own.
+    check('local gate: tools register without a when condition', ['strata_status', 'strata_stop', 'strata_start', 'strata_offline_run']
+      .every(tool => gate.registrations[tool] !== undefined && gate.registrations[tool].when === undefined))
     const section = gate.sections[0]
     check('local gate: guidance shows for local model', section.text({ modelSelection: local }).includes('strata_offline_run'))
     check('local gate: guidance blank for remote model', section.text({ modelSelection: remote }) === '')
@@ -288,9 +285,10 @@ async function main() {
   // 11. localProviders is configurable and validated
   {
     const gate = makeGate({ ...baseConfig, localProviders: ['my-local'] })
-    const when = gate.registrations.strata_start.when
-    check('local gate: custom list admits its route', when({ modelSelection: { provider: 'my-local', model: 'm' } }) === true)
-    check('local gate: custom list hides the default', when({ modelSelection: { provider: 'strata', model: 'm' } }) === false)
+    const section = gate.sections[0]
+    // The custom list now scopes the guidance section; the tools stay registered.
+    check('local gate: custom list guides its route', section.text({ modelSelection: { provider: 'my-local', model: 'm' } }).includes('strata_offline_run'))
+    check('local gate: custom list hides the default', section.text({ modelSelection: { provider: 'strata', model: 'm' } }) === '')
     gate.dispose()
     let message = ''
     try {
