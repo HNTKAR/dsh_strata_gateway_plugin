@@ -115,28 +115,3 @@ bundle links the directory as it is.
   (`CRITICAL: ... was NOT restored`) and names the command to run by hand.
 - The plugin imports nothing but `node:*`, so a locally installed bundle needs no
   dependencies.
-
----
-
-## 日本語
-
-`strata.service` が占有する RAM/VRAM を、メモリを多く使う作業の間だけ解放して戻すプラグインです。
-起動は 1〜3 分かかることがあるため、`systemctl start` の終了コードではなく
-`systemctl show` を polling して **`ActiveState=active` を確認してから** 完了とみなします。
-
-- `strata_offline_run`（推奨）: 停止 → コマンド実行 → 起動確認までを 1 回のツール呼び出しで完結させます。
-  コマンド自体にはタイムアウトがなく、失敗・キャンセルでも必ず起動しに戻るため、停止しっぱなしになりません。
-- `strata_status`: 単位の状態、単位のメモリ (MiB)、ホストのメモリ、停止中の時間を報告（読み取りのみ）。
-- `strata_stop` / `strata_start`: 手動ペア。Strata をプロバイダとして使っているセッションで
-  `strata_stop` を使うと、そのセッション自身の次の推論が失敗します。別プロバイダのセッションか、
-  手動運用でのみ使ってください。
-- `autoResumeMs`（既定 0 = 無効）: 再開忘れを拾う安全装置。長い作業中に先に復帰されると困る場合は
-  無効のままにしてください。
-
-**ローカルモデルのセッション限定**: ガイドは、ステップのモデル選択が `localProviders`
-（既定 `['strata']`）内のプロバイダルートで動く場合にのみ表示されます。DSH 0.4 で
-`tools.register` のステップ単位の `when` 条件が削除されたため、4 つのツール自体はすべての
-セッションに登録され、ローカルモデル限定なのはガイドのみです。他のプロバイダ（ホスト型 API など）
-のセッションではプラグインは無効のままです。
-
-設定は `cordis.patch.yml` の `strata-memory-gate` 行に書きます（上記の英語セクションの表を参照）。
