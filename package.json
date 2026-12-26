@@ -1,8 +1,8 @@
 {
   "name": "@local/strata-memory-gate",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Free the RAM/VRAM held by strata.service while other memory-heavy work runs, then restore it",
+  "description": "Unload and reload any Strata model through its HTTP API for memory-heavy work",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -14,7 +14,9 @@
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
-    "README.md"
+    "docs",
+    "README.md",
+    "README_ja.md"
   ],
   "engines": {
     "dsh": ">=0.4.0-alpha.1"

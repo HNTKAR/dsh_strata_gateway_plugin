@@ -1,19 +1,13 @@
-# Defaults below match the setup this plugin was written for (unit name, local
-# endpoint, key variable). Change them to yours, or delete the config block and
-# the safe code defaults apply: scope user, readyUrl disabled.
+# Strata's HTTP control API is model-independent; no systemd unit is needed.
 - insert:
     - id: strata-memory-gate
       name: '@local/strata-memory-gate'
       config:
-        service: strata.service
-        scope: user
-        # Confirm the HTTP endpoint, not just the unit, after a cold start.
-        readyUrl: http://127.0.0.1:8080/v1/models
-        # A 2xx from /v1/models proves the server serves requests again, not just
-        # that systemd started it. The key is read from this env var and never logged.
-        readyAuthorizationEnv: STRATA_API_KEY
+        baseUrl: http://127.0.0.1:8080
+        # Resolve through DSH credentials first, then this environment variable.
+        apiKeyEnv: STRATA_API_KEY
         # Uncomment to have strata_status report GPU memory usage:
         # gpuCommand: nvidia-smi --query-gpu=memory.total,memory.used,memory.free --format=csv,noheader,nounits
-        # Safety net that restarts the unit after a strata_stop nobody followed up.
+        # Safety net that loads the model again after a strata_stop nobody followed up.
         # Left off on purpose: an early restart steals memory back from a long run.
         # autoResumeMs: 1800000

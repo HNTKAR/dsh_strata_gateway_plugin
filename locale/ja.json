@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Strataメモリゲート",
-    "description": "メモリを多く使う作業の前にstrata.serviceのRAM/VRAMを解放し、完了後に元の状態へ戻します。strata_offline_runは単位を停止した状態で1つのシェルコマンドを実行し、systemdがActiveState=activeと報告するのを確認してから復帰するため、停止しっぱなしになりません。strata_status / strata_stop / strata_startは手動ペアで、単位の状態・cgroupメモリ・ホストメモリを報告します。ツールはモデルがローカルプロバイダルート（localProviders、既定strata）で動くセッションにのみ表示されます。単位名、スコープ、各種タイムアウト、起動確認URL、自動復帰の安全装置はcordis.patch.ymlで設定します。"
+    "description": "Strata HTTPサーバーが提供する任意のモデルを、systemctlやモデル名を指定せずにアンロード・再読み込みします。strata_offline_runは/unloadと/loadを使い、/healthの確認後に戻ります。strata_status / strata_stop / strata_startは読み取り状態と手動ペアを提供します。サーバーのURL、APIキーの環境変数、タイムアウト、自動再読み込みの安全装置はcordis.patch.ymlで設定します。",
+    "detail": "docs/DETAIL.ja.md"
   }
 }

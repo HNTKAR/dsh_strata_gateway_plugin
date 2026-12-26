@@ -1,91 +1,59 @@
-# Strata memory gate
+# Strata memory gate (HTTP API)
 
-`strata.service` (a local inference server) keeps gigabytes of RAM **and VRAM** resident.
-When something else needs that memory — training, a large build, video encoding, another
-local model — stop the unit first and bring it back afterwards. This plugin owns that
-cycle and, critically, **confirms the restart**: a cold start can take one to three
-minutes, so it polls `systemctl show` until `ActiveState=active` instead of trusting the
-exit code of `systemctl start`.
+This plugin unloads a model served by Strata through Strata's HTTP control API,
+runs an optional memory-heavy command, and loads the model again. It does **not**
+require `systemctl`, a systemd unit, or a model name. The same tools work for any
+model/provider in a session.
+
+The server must provide `/health` and `/unload` + `/load` (the `/v1/unload` and
+`/v1/load` aliases are also tried). The API key, when required, is re-resolved on
+every request through DSH's credential store first and then the host environment;
+it is never cached across operations or included in tool output.
 
 ## Install
 
-Point **Plugins** > **Add plugin** at this directory (a local bundle). The profile links
-the directory rather than copying it, so if you move or delete the checkout, reinstall.
-Enabling the bundle activates it for every session in that profile.
-
-Requires Linux with a systemd user instance (the default desktop session provides one).
-With `scope: system` the plugin calls plain `systemctl`, which normally needs root; it
-passes `--no-ask-password` so a prompt can never hang the call.
+Point **Plugins** > **Add plugin** at this directory (a local bundle). The profile
+links the directory rather than copying it, so reinstall if you move or delete the
+checkout. Enabling the bundle activates it for every session in that profile.
 
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
-| `strata_offline_run` | **Recommended.** Stops the unit, runs one shell command, then starts the unit and waits until systemd reports it active — all inside one tool call. The command has **no timeout of its own** and may run for as long as it needs; the call itself declares no tool-call deadline either, so long training or build runs are never cut off. The unit is restored on every path: command failure, non-zero exit, or cancellation. If the unit cannot be stopped, the command is not run. |
-| `strata_status` | Read-only: unit state, unit cgroup memory (MiB), host `MemTotal`/`MemAvailable`/`SwapFree`, optional GPU output, and whether the gate is holding the unit stopped. |
-| `strata_stop` | `systemctl [--user] stop` and wait until the unit is `inactive`/`failed`. |
-| `strata_start` | `systemctl [--user] start` and wait until `ActiveState=active`, then probe `readyUrl`. |
+| `strata_offline_run` | **Recommended.** Calls `POST /unload?wait=1`, runs one shell command, then calls `POST /load` and polls `/health` until `loaded=true`. The command has **no timeout of its own** and may run as long as needed. The model is restored after command failure, non-zero exit, or cancellation. If restoration fails, the result says `CRITICAL`. |
+| `strata_status` | Read-only `GET /health`, plus host `MemTotal`/`MemAvailable`/`SwapFree`, optional GPU output, and whether this gate has unloaded the model. |
+| `strata_stop` | Calls the HTTP unload endpoint and waits for `/health` to confirm `loaded=false`; leaves the model unloaded until `strata_start`. |
+| `strata_start` | Calls the HTTP load endpoint and waits for `/health` to confirm `loaded=true`. |
 
-## Important: the gate can cut off its own model
-
-In this profile the default model provider is served by the same unit
-(`http://127.0.0.1:8080/v1`). A session that runs on that provider **cannot continue its
-turn** while the unit is stopped. That is why `strata_offline_run` exists: the whole
-stop → work → start cycle happens before the tool returns, so the model is available
-again for the next request. Use `strata_stop` / `strata_start` only from a session whose
-model comes from elsewhere, or when you are driving it by hand.
-
-## Local-model sessions only
-
-The guidance is scoped to sessions whose model runs locally: it renders blank unless the
-step's model selection runs on a provider route listed in `localProviders` (default
-`['strata']`), so a session on any other provider — a hosted API, a different local server —
-is never told to use the gate. DSH 0.4 removed the per-step `when` visibility condition from
-`tools.register`, so the four tools themselves register for every session and only their
-guidance stays local-model scoped. Set `localProviders` to the provider route names you
-consider local; an empty list hides the guidance everywhere.
+If the current session itself uses this Strata server, its inference is interrupted
+while the model is unloaded. `strata_offline_run` keeps the whole unload → work →
+load cycle inside one tool call so the model is available again for the next request.
 
 ## Configuration
 
-Set in the profile's `cordis.patch.yml` under the `strata-memory-gate` row. The bundle's
-own patch pre-fills the setup this plugin was written for — unit `strata.service`, a
-readiness URL on port 8080, and the API-key variable name — so **change those three to
-yours**, or drop them and let the code defaults apply (`scope: user`, no readiness URL):
+Set the row in the profile's `cordis.patch.yml`:
 
 ```yaml
 - id: strata-memory-gate
   name: '@local/strata-memory-gate'
   config:
-    service: strata.service      # unit to stop and start
-    localProviders: ['strata']   # provider routes whose steps see the gate; [] hides it everywhere
-    scope: user                  # user -> `systemctl --user`, system -> `systemctl`
-    systemctlPath: systemctl
-    shellPath: /bin/bash         # shell used by strata_offline_run
-    pollIntervalMs: 2000         # interval between `systemctl show` confirmations
-    startTimeoutMs: 420000       # how long to wait for ActiveState=active
-                                 # on the machine this was developed on,
-                                 # `systemctl --user start strata.service` blocked ~280s,
-                                 # so leave generous headroom above your own cold start
-    stopTimeoutMs: 90000         # how long to wait for the unit to go inactive
-    readyUrl: http://127.0.0.1:8080/v1/models   # polled after active; '' disables it
-    readyAuthorizationEnv: STRATA_API_KEY  # env var whose value is sent as a bearer token (never logged)
-    readyTimeoutMs: 300000       # how long to keep probing readyUrl
-    gpuCommand: ''               # e.g. `nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits`
-    autoResumeMs: 0              # safety net: restore the unit after this long; 0 = off
-    announce: true               # add the short model-facing guidance section
+    baseUrl: http://127.0.0.1:8080       # HTTP origin, without /v1 or a path
+    apiKeyEnv: STRATA_API_KEY            # credential-store ref, then env var; '' disables auth
+    shellPath: /bin/bash                 # shell used by strata_offline_run
+    pollIntervalMs: 1000                 # interval between /health checks
+    unloadTimeoutMs: 300000              # unload request/confirmation budget
+    loadTimeoutMs: 420000                # load request/confirmation budget
+    requestTimeoutMs: 15000              # timeout for ordinary HTTP probes
+    gpuCommand: ''                       # optional nvidia-smi-style status command
+    autoResumeMs: 0                      # optional automatic HTTP load safety net; 0 = off
+    announce: true                       # add the short model-facing guidance section
 ```
 
-`autoResumeMs` is off by default on purpose: an automatic restart during a legitimately
-long memory-heavy run would steal the memory back and can OOM that run. Arm it when you
-would rather risk an early restart than leave the unit stopped.
-
-Readiness counts as answered on any HTTP status below 500: a `401` proves the endpoint is
-listening again. Point `readyAuthorizationEnv` at a variable that really holds the key
-(made visible to the `dsh` process) if you want the probe to demand a `2xx`, which also
-proves the model itself is served.
-
-The plugin also restores the unit when it is unloaded or disabled after having stopped
-it, using `systemctl start --no-block` so teardown never waits on a cold start.
+`baseUrl` must be an HTTP(S) origin without a path, query, or embedded credentials.
+The old `readyUrl` and `readyAuthorizationEnv` names are accepted as aliases for
+migration; old systemd-only fields are ignored. `autoResumeMs` is intentionally off
+by default: an early automatic load can take memory back from a long-running job and
+cause an OOM.
 
 ## Development
 
@@ -93,25 +61,12 @@ it, using `systemctl start --no-block` so teardown never waits on a cold start.
 node test/test.mjs
 ```
 
-Runs the whole gate against `test/fake-systemctl.sh`, a scripted unit that reports
-`activating` before `active`, never touching a real service. It checks that `active` is
-confirmed by polling rather than by the exit code of `systemctl start`; that the unit is
-restored after a failing command, a cancellation, and a failed start (which reports
-`CRITICAL` instead of hanging); the `autoResumeMs` safety net; the restore on plugin
-unload; a missing unit; and that every tool result matches its declared output schema.
+The tests start a fake Strata HTTP server on an ephemeral localhost port and never
+touch a real model or systemd. They cover status schemas, arbitrary providers, HTTP
+unload/load, delayed readiness, failing commands, cancellation, failed loads,
+ambiguous unload confirmation, invalid health payloads, manual stop/start, the
+watchdog, plugin disposal, busy responses, unavailable servers, credential-store
+authentication and rotation, and other authentication errors. API keys are checked
+not to appear in output.
 
-The `files` array in `package.json` is only used by npm packaging; a locally installed
-bundle links the directory as it is.
-
-## Notes
-
-- Tool output is a single JSON object that matches the tool's declared output schema, so
-  the exact systemd properties (`ActiveState`, `SubState`, `Result`, `ExecMainStatus`) are
-  available when something goes wrong.
-- Because the command is never timed out, a hung command also holds the unit stopped.
-  Cancelling the tool call (steering or stopping the run) kills the command and still
-  restores the unit — that is the intended escape hatch.
-- If a restore genuinely fails, `strata_offline_run` says so loudly
-  (`CRITICAL: ... was NOT restored`) and names the command to run by hand.
-- The plugin imports nothing but `node:*`, so a locally installed bundle needs no
-  dependencies.
+The plugin imports only Node built-ins and has no package dependencies.

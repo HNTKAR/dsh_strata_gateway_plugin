@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Strata memory gate",
-    "description": "Frees the RAM and VRAM held by strata.service before memory-heavy local work and brings it back afterwards. strata_offline_run runs one shell command with the unit stopped and returns only after systemd reports ActiveState=active again, so the unit cannot be left stopped; strata_status, strata_stop and strata_start cover the manual pair and report the unit state, its cgroup memory, and host memory. The tools appear only in sessions whose model runs on a local provider route (localProviders, default strata). Configure the unit, scope, timeouts, a readiness URL, and an optional auto-restart safety net in cordis.patch.yml."
+    "description": "Unloads and reloads any model served by a Strata HTTP server for memory-heavy local work, without systemctl or a model-name requirement. strata_offline_run uses /unload and /load and confirms /health before returning; strata_status, strata_stop and strata_start provide read-only status and the manual pair. Configure the server origin, API-key environment variable, timeouts, and optional auto-load safety net in cordis.patch.yml.",
+    "detail": "docs/DETAIL.md"
   }
 }
